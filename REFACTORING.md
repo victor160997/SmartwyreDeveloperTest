@@ -108,3 +108,43 @@ result.Success = true;
 ```
 
 The convention that `Calculate` returns `0` to signal failure keeps the interface simple. A calculator never throws — it either returns a positive amount or zero.
+
+---
+
+## Step 4 — Implement the Runner
+
+### What was changed
+
+- Added a project reference from `Smartwyre.DeveloperTest.Runner` to `Smartwyre.DeveloperTest`
+- Implemented `Program.cs` as a top-level statements console application that prompts the user for inputs and calls `RebateService`
+
+### How it works
+
+The Runner manually composes all dependencies (no DI container — unnecessary for a console entry point of this size) and runs the full calculation flow:
+
+```
+=== Rebate Calculator ===
+
+Rebate Identifier: <input>
+Product Identifier: <input>
+Volume: <input>
+
+Result: Success | Failed
+```
+
+The three calculators are wired up explicitly, mirroring exactly what a DI container registration would do:
+
+```csharp
+var service = new RebateService(
+    new RebateDataStore(),
+    new ProductDataStore(),
+    [
+        new FixedCashAmountCalculator(),
+        new FixedRateRebateCalculator(),
+        new AmountPerUomCalculator()
+    ]);
+```
+
+### Note on the data stores
+
+`RebateDataStore` and `ProductDataStore` are stubs — their `GetRebate` and `GetProduct` methods return empty objects (database access code was removed from the exercise). As a result, the Runner will always print `Result: Failed` in practice, because the returned rebate and product have no meaningful data. This is expected behaviour given the scope of the exercise.
