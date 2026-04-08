@@ -55,3 +55,56 @@ Writing the tests immediately revealed two real bugs in the original code:
 **Bug 2 — Missing null check for `product` in `FixedCashAmount`.** The other two cases had `if (product == null)` guards but `FixedCashAmount` did not, throwing a `NullReferenceException` when the product was not found. Fixed by the same unified upfront guard.
 
 Both fixes also removed the now-redundant `if (rebate == null)` and `if (product == null)` branches that had been scattered inside the switch cases.
+
+---
+
+## Step 3 — Introduce the Strategy pattern for incentive calculators
+
+### What was changed
+
+- Created `IIncentiveCalculator` interface in `Smartwyre.DeveloperTest/Calculators/`
+- Created three concrete implementations: `FixedCashAmountCalculator`, `FixedRateRebateCalculator`, `AmountPerUomCalculator`
+- Refactored `RebateService` to receive `IEnumerable<IIncentiveCalculator>` via constructor and delegate all calculation logic to whichever calculator matches the rebate's incentive type
+- Added a 19th test covering the case where no calculator is registered for the given incentive type
+
+### New structure
+
+```
+Smartwyre.DeveloperTest/
+  Calculators/
+    IIncentiveCalculator.cs
+    FixedCashAmountCalculator.cs
+    FixedRateRebateCalculator.cs
+    AmountPerUomCalculator.cs
+  Services/
+    RebateService.cs   ← now only orchestrates, holds no calculation logic
+```
+
+### Why
+
+**Open/Closed Principle (OCP)** — the original `switch` statement forced any developer adding a new incentive type to open and modify `RebateService`. With this pattern, adding a new type means creating a new class that implements `IIncentiveCalculator` and registering it. `RebateService` never needs to change.
+
+**Single Responsibility Principle (SRP)** — each calculator class has one job: validate and compute the rebate amount for its own incentive type. `RebateService` now has one job: fetch the data, find the right calculator, and persist the result if successful.
+
+**Dependency Inversion Principle (DIP)** — `RebateService` depends on `IEnumerable<IIncentiveCalculator>` (abstraction). The concrete calculators are injected from outside, keeping the service unaware of which specific types exist.
+
+**Liskov Substitution Principle (LSP)** — any `IIncentiveCalculator` implementation can be swapped in or out without affecting the service's behavior, as long as the contract is respected (`CanCalculate` correctly identifies responsibility, `Calculate` returns `0` on invalid inputs).
+
+### How `RebateService` works now
+
+```csharp
+var calculator = calculators.FirstOrDefault(c => c.CanCalculate(rebate.Incentive));
+
+if (calculator == null)
+    return result; // no handler registered — fail gracefully
+
+var rebateAmount = calculator.Calculate(rebate, product, request);
+
+if (rebateAmount == 0)
+    return result; // calculator signalled invalid inputs — fail
+
+rebateDataStore.StoreCalculationResult(rebate, rebateAmount);
+result.Success = true;
+```
+
+The convention that `Calculate` returns `0` to signal failure keeps the interface simple. A calculator never throws — it either returns a positive amount or zero.

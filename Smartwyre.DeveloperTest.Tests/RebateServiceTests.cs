@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Moq;
+using Smartwyre.DeveloperTest.Calculators;
 using Smartwyre.DeveloperTest.Data;
 using Smartwyre.DeveloperTest.Services;
 using Smartwyre.DeveloperTest.Types;
@@ -15,7 +16,10 @@ public class RebateServiceTests
 
     public RebateServiceTests()
     {
-        _sut = new RebateService(_rebateDataStore.Object, _productDataStore.Object);
+        _sut = new RebateService(
+            _rebateDataStore.Object,
+            _productDataStore.Object,
+            [new FixedCashAmountCalculator(), new FixedRateRebateCalculator(), new AmountPerUomCalculator()]);
     }
 
     // -------------------------------------------------------------------------
@@ -309,5 +313,33 @@ public class RebateServiceTests
         // 10 * 3 = 30
         Assert.True(result.Success);
         _rebateDataStore.Verify(x => x.StoreCalculationResult(rebate, 30m), Times.Once);
+    }
+
+    // -------------------------------------------------------------------------
+    // No matching calculator
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    [Description("When no calculator is registered for the rebate's incentive type, the calculation should fail gracefully without throwing.")]
+    public void Calculate_NoMatchingCalculator_ReturnsFalse()
+    {
+        var sut = new RebateService(
+            _rebateDataStore.Object,
+            _productDataStore.Object,
+            []); // empty — no calculators registered
+
+        _rebateDataStore.Setup(x => x.GetRebate(It.IsAny<string>())).Returns(new Rebate
+        {
+            Incentive = IncentiveType.FixedCashAmount,
+            Amount = 100m
+        });
+        _productDataStore.Setup(x => x.GetProduct(It.IsAny<string>())).Returns(new Product
+        {
+            SupportedIncentives = SupportedIncentiveType.FixedCashAmount
+        });
+
+        var result = sut.Calculate(new CalculateRebateRequest { RebateIdentifier = "r1", ProductIdentifier = "p1" });
+
+        Assert.False(result.Success);
     }
 }
